@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>School Horror: The Science Lab</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@700;900&display=swap');
+
+        body {
+            background-color: #000;
+            color: #d1d1d1;
+            font-family: 'Noto Serif JP', serif;
+            overflow: hidden;
+            margin: 0;
+        }
+
+        .blood-text {
+            color: #ff0000;
+            text-shadow: 0 0 20px rgba(255, 0, 0, 0.8), 0 0 10px #000;
+        }
+
+        #game-canvas {
+            display: block;
+        }
+
+        #jumpscare {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 9999;
+            background-color: #000;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        #jumpscare-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            filter: contrast(150%) brightness(1.2);
+            display: block;
+        }
+
+        @keyframes horror-zoom-shake {
+            0% { transform: scale(1) translate(0, 0); filter: invert(0); }
+            10% { transform: scale(1.1) translate(-20px, 15px); filter: invert(1); }
+            20% { transform: scale(1.05) translate(20px, -15px); filter: invert(0); }
+            30% { transform: scale(1.2) translate(-10px, -20px); filter: contrast(300%); }
+            40% { transform: scale(1.15) translate(15px, 10px); }
+            100% { transform: scale(1.3) translate(0, 0); }
+        }
+
+        .scare-active img {
+            animation: horror-zoom-shake 0.08s infinite;
+        }
+
+        .fallback-eye {
+            width: 200px;
+            height: 80px;
+            background: radial-gradient(circle, #f00 10%, #600 40%, transparent 70%);
+            border-radius: 50%;
+            filter: blur(5px);
+            position: absolute;
+            animation: eye-blink 0.1s infinite;
+        }
+
+        @keyframes eye-blink {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        .ui-overlay {
+            pointer-events: none;
+            user-select: none;
+            z-index: 100;
+        }
+
+        .horror-bg {
+            background: radial-gradient(circle at center, 
+                #800000 0%, 
+                #4d0000 40%, 
+                #200000 75%, 
+                #000000 100%
+            );
+            animation: pulse-bg 4s infinite alternate ease-in-out;
+        }
+
+        @keyframes pulse-bg {
+            from { opacity: 0.9; filter: contrast(110%); }
+            to { opacity: 1; filter: contrast(130%); }
+        }
+
+        #start-screen {
+            z-index: 150;
+        }
+
+        #death-screen {
+            z-index: 600;
+        }
+
+        #controls-modal {
+            z-index: 200;
+            display: none;
+        }
+
+        .paper-bg {
+            background-color: #d2b48c; 
+            background-image: 
+                radial-gradient(circle at 50% 50%, rgba(255,255,255,0.2) 0%, transparent 100%),
+                repeating-linear-gradient(rgba(0,0,0,0.05) 0px, rgba(0,0,0,0.05) 1px, transparent 1px, transparent 30px);
+            box-shadow: 
+                inset 0 0 50px rgba(0,0,0,0.2), 
+                5px 5px 15px rgba(0,0,0,0.5);
+            border: 1px solid #a89070;
+            position: relative;
+            transform: rotate(-1deg);
+            color: #2d241e;
+        }
+    </style>
+</head>
+<body class="h-screen flex items-center justify-center">
+
+    <div id="jumpscare">
+        <div id="jumpscare-container" class="w-full h-full flex items-center justify-center">
+            <img id="jumpscare-img" src="" alt="Horror Face" style="display:none;">
+            <div id="fallback-scare" class="hidden">
+                <div class="fallback-eye" style="left:25%; top:40%;"></div>
+                <div class="fallback-eye" style="right:25%; top:40%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="controls-modal" class="fixed inset-0 flex items-center justify-center bg-black/80 backdrop-blur-md">
+        <div class="bg-zinc-900 border-2 border-red-900 p-10 text-center max-w-sm w-full mx-4 shadow-2xl">
+            <h2 class="text-2xl text-red-600 font-bold mb-6 tracking-widest">操作方法</h2>
+            <p class="text-white text-lg mb-8 leading-relaxed">WASD または 矢印キーで移動</p>
+            <button onclick="toggleControls(false)" class="px-8 py-2 border border-red-600 text-red-600 hover:bg-red-600 hover:text-white transition-colors font-bold uppercase tracking-widest">戻る</button>
+        </div>
+    </div>
+
+    <div id="start-screen" class="absolute inset-0 flex flex-col items-center justify-center horror-bg">
+        <h1 class="text-7xl mb-12 blood-text font-black tracking-widest text-center italic" style="filter: drop-shadow(0 0 15px #f00);">理科室の深淵</h1>
+        
+        <div class="paper-bg p-10 rounded-sm mb-12 text-center leading-loose max-w-md">
+            <p class="text-red-900 text-xl mb-4 font-bold tracking-widest underline decoration-red-900/30 underline-offset-8">―― クリア条件 ――</p>
+            <div class="font-bold text-gray-800">
+                <p>1. 床にある<span class="text-red-800">鍵</span>を見つけろ</p>
+                <p>2. 北側の<span class="text-red-800">出口</span>から脱出しろ</p>
+                <p class="text-red-600 font-bold mt-4 animate-pulse">注意：何者かがあなたを追いかけてくる</p>
+            </div>
+        </div>
+        
+        <div class="flex gap-4">
+            <button id="start-btn" onclick="startGame()" class="px-12 py-5 border-2 border-red-600 text-white bg-red-900/20 hover:bg-red-700 hover:scale-110 transition-all text-2xl font-bold tracking-widest">探索開始</button>
+            <button onclick="toggleControls(true)" class="px-8 py-5 border-2 border-gray-600 text-gray-300 bg-gray-900/40 hover:bg-gray-700 hover:border-gray-400 transition-all text-xl font-bold tracking-widest">操作方法</button>
+        </div>
+
+        <p id="loading-indicator" class="text-red-900 mt-8 text-xs tracking-widest uppercase animate-pulse">ホラー資産を読み込み中...</p>
+    </div>
+
+    <div id="game-container" class="relative w-full h-full hidden overflow-hidden">
+        <canvas id="game-canvas"></canvas>
+        <div class="ui-overlay absolute top-0 left-0 w-full p-8 flex justify-between items-start">
+            <div>
+                <div class="text-xl font-bold text-gray-400 italic">第 <span id="level-display">01</span> 層</div>
+                <div id="objective" class="text-red-800 font-bold mt-2 tracking-widest uppercase">目的：鍵を見つけろ</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="death-screen" class="absolute inset-0 flex flex-col items-center justify-center hidden text-center horror-bg">
+        <div class="text-8xl text-red-600 mb-8 font-bold tracking-tighter" style="text-shadow: 0 0 40px #ff0000, 0 0 10px #000;">絶命</div>
+        <p class="text-red-200 opacity-90 mb-12 font-bold italic text-xl">あなたの意識は暗闇に溶けた...</p>
+        <div class="flex flex-col sm:flex-row gap-6">
+            <button onclick="retryGame()" class="px-12 py-4 border-2 border-red-600 text-white bg-red-900/40 hover:bg-red-700 hover:scale-105 transition-all font-bold text-lg">もう一度</button>
+            <button onclick="backToTitle()" class="px-12 py-4 border border-red-900/50 text-red-400 hover:text-white transition-all font-bold text-lg">初期画面に戻る</button>
+        </div>
+    </div>
+
+    <div id="clear-screen" class="absolute inset-0 z-[155] flex flex-col items-center justify-center bg-black hidden text-center">
+        <div class="text-5xl text-white mb-4 font-bold tracking-widest">脱出成功</div>
+        <p class="text-gray-500 mb-8 font-serif">次の階層の理科室へ...</p>
+        <button onclick="nextLevel()" class="px-12 py-4 border-2 border-white text-white hover:bg-white hover:text-black transition-all font-bold">進む</button>
+    </div>
+
+    <script>
+        const apiKey = "";
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('start-screen');
+        const gameContainer = document.getElementById('game-container');
+        const deathScreen = document.getElementById('death-screen');
+        const clearScreen = document.getElementById('clear-screen');
+        const jumpscare = document.getElementById('jumpscare');
+        const jumpscareImg = document.getElementById('jumpscare-img');
+        const jumpscareContainer = document.getElementById('jumpscare-container');
+        const fallbackScare = document.getElementById('fallback-scare');
+        const loadingIndicator = document.getElementById('loading-indicator');
+        const controlsModal = document.getElementById('controls-modal');
+        
+        let gameState = 'start';
+        let requestID = null;
+        let worldSize = { w: 1500, h: 1500 };
+        const spawnPoint = { x: 750, y: 1400 };
+        let currentLevel = 1;
+        
+        let player = { x: 750, y: 1400, radius: 15, hasKey: false };
+        let chasers = [];
+        let keyPos = { x: 0, y: 0 };
+        let exitPos = { x: 750, y: 15, w: 220, h: 40 }; 
+        let tables = [];
+        let keys = {};
+        let isImageLoaded = false;
+        let safeZone = { active: true, x: 750, y: 1400, radius: 140 };
+
+        // --- Audio Logic ---
+        let audioCtx;
+        let scareAudioBuffer;
+        let ambientSource;
+
+        function pcmToWav(pcmData, sampleRate) {
+            const buffer = new ArrayBuffer(44 + pcmData.length * 2);
+            const view = new DataView(buffer);
+            const writeString = (offset, string) => {
+                for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i));
+            };
+            writeString(0, 'RIFF');
+            view.setUint32(4, 36 + pcmData.length * 2, true);
+            writeString(8, 'WAVE');
+            writeString(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeString(36, 'data');
+            view.setUint32(40, pcmData.length * 2, true);
+            let offset = 44;
+            for (let i = 0; i < pcmData.length; i++, offset += 2) view.setInt16(offset, pcmData[i], true);
+            return buffer;
+        }
+
+        async function pregenerateHorrorAssets() {
+            try {
+                const imgPrompt = "A nightmare-inducing horrifying ghost face, wide bloodshot eyes, unsettling wide grin, cinematic dark horror lighting.";
+                const imgUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`;
+                const imgRes = await fetch(imgUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instances: [{ prompt: imgPrompt }], parameters: { sampleCount: 1 } })
+                });
+                const imgData = await imgRes.json();
+                if (imgData.predictions?.[0]) {
+                    jumpscareImg.src = `data:image/png;base64,${imgData.predictions[0].bytesBase64Encoded}`;
+                    jumpscareImg.onload = () => { isImageLoaded = true; jumpscareImg.style.display = 'block'; };
+                }
+
+                const ttsUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+                const ttsRes = await fetch(ttsUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: "Say in a bone-chilling, distorted, loud terrifying scream: AAAAUUUUGGGGHHHHH!" }] }],
+                        generationConfig: { 
+                            responseModalities: ["AUDIO"], 
+                            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } } } 
+                        }
+                    })
+                });
+                const ttsData = await ttsRes.json();
+                const base64Audio = ttsData.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+                if (base64Audio) {
+                    const binaryString = atob(base64Audio);
+                    const pcmData = new Int16Array(binaryString.length / 2);
+                    for (let i = 0; i < pcmData.length; i++) pcmData[i] = binaryString.charCodeAt(i * 2) | (binaryString.charCodeAt(i * 2 + 1) << 8);
+                    const wavBuffer = pcmToWav(pcmData, 24000);
+                    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    scareAudioBuffer = await audioCtx.decodeAudioData(wavBuffer);
+                }
+                loadingIndicator.innerText = "Assets Ready";
+            } catch (e) {
+                console.warn("Assets generation failed", e);
+                loadingIndicator.innerText = "Assets Ready (Fallback)";
+            }
+        }
+
+        function playScream() {
+            if (audioCtx && scareAudioBuffer) {
+                const source = audioCtx.createBufferSource();
+                source.buffer = scareAudioBuffer;
+                source.connect(audioCtx.destination);
+                source.start(0);
+            }
+        }
+
+        function startAmbient() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (ambientSource) return;
+            const bufferSize = 2 * audioCtx.sampleRate;
+            const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const output = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) output[i] = (Math.random() * 2 - 1) * 0.01;
+            ambientSource = audioCtx.createBufferSource();
+            ambientSource.buffer = noiseBuffer;
+            ambientSource.loop = true;
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 100;
+            const lfo = audioCtx.createOscillator();
+            lfo.type = 'sine';
+            lfo.frequency.value = 0.2;
+            const lfoGain = audioCtx.createGain();
+            lfoGain.gain.value = 50;
+            lfo.connect(lfoGain);
+            lfoGain.connect(filter.frequency);
+            lfo.start();
+            ambientSource.connect(filter);
+            filter.connect(audioCtx.destination);
+            ambientSource.start();
+        }
+
+        pregenerateHorrorAssets();
+
+        function toggleControls(show) { controlsModal.style.display = show ? 'flex' : 'none'; }
+
+        function initLevel() {
+            player.x = spawnPoint.x; player.y = spawnPoint.y; player.hasKey = false;
+            keys = {}; safeZone.active = true; safeZone.x = player.x; safeZone.y = player.y;
+            document.getElementById('level-display').innerText = currentLevel.toString().padStart(2, '0');
+            document.getElementById('objective').innerText = "目的：鍵を見つけろ";
+            document.getElementById('objective').style.color = "#991b1b";
+            tables = [];
+            for(let i=0; i<4; i++) for(let j=0; j<4; j++) tables.push({ x: 250 + i * 300, y: 300 + j * 250, w: 160, h: 90 });
+            let valid = false;
+            while(!valid) {
+                keyPos = { x: 100 + Math.random() * (worldSize.w - 200), y: 100 + Math.random() * (worldSize.h - 400) };
+                valid = true;
+                for(let t of tables) if (keyPos.x > t.x - 30 && keyPos.x < t.x + t.w + 30 && keyPos.y > t.y - 30 && keyPos.y < t.y + t.h + 30) { valid = false; break; }
+                if (keyPos.y < 100) valid = false;
+            }
+            chasers = [];
+            for (let i = 0; i < currentLevel; i++) chasers.push({ x: 100 + Math.random() * (worldSize.w - 200), y: 100 + Math.random() * 300, speed: 2.6 + (currentLevel * 0.2) });
+        }
+
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.addEventListener('resize', resize); resize();
+        window.addEventListener('keydown', e => { if(gameState === 'playing') keys[e.code] = true; });
+        window.addEventListener('keyup', e => { if(gameState === 'playing') keys[e.code] = false; });
+
+        function startGame() { startAmbient(); startScreen.classList.add('hidden'); gameContainer.classList.remove('hidden'); initLevel(); gameState = 'playing'; if (requestID) cancelAnimationFrame(requestID); gameLoop(); }
+        function retryGame() { deathScreen.classList.add('hidden'); gameContainer.classList.remove('hidden'); initLevel(); gameState = 'playing'; if (requestID) cancelAnimationFrame(requestID); gameLoop(); }
+        function backToTitle() { deathScreen.classList.add('hidden'); gameContainer.classList.add('hidden'); startScreen.classList.remove('hidden'); currentLevel = 1; gameState = 'start'; }
+        function nextLevel() { currentLevel++; clearScreen.classList.add('hidden'); gameContainer.classList.remove('hidden'); initLevel(); gameState = 'playing'; if (requestID) cancelAnimationFrame(requestID); gameLoop(); }
+
+        function update() {
+            if (gameState !== 'playing') return;
+            let speed = 5.2, vx = 0, vy = 0;
+            if (keys['ArrowUp'] || keys['KeyW']) vy = -speed;
+            if (keys['ArrowDown'] || keys['KeyS']) vy = speed;
+            if (keys['ArrowLeft'] || keys['KeyA']) vx = -speed;
+            if (keys['ArrowRight'] || keys['KeyD']) vx = speed;
+            if (vx !== 0 && vy !== 0) { vx *= 0.707; vy *= 0.707; }
+            let nextX = player.x + vx, nextY = player.y + vy;
+            let canMoveX = nextX > 20 && nextX < worldSize.w - 20, canMoveY = nextY > 20 && nextY < worldSize.h - 20;
+            for(let t of tables) {
+                if (nextX + player.radius > t.x && nextX - player.radius < t.x + t.w && player.y + player.radius > t.y && player.y - player.radius < t.y + t.h) canMoveX = false;
+                if (player.x + player.radius > t.x && player.x - player.radius < t.x + t.w && nextY + player.radius > t.y && nextY - player.radius < t.y + t.h) canMoveY = false;
+            }
+            if (canMoveX) player.x = nextX; if (canMoveY) player.y = nextY;
+            if (safeZone.active && Math.hypot(player.x - safeZone.x, player.y - safeZone.y) > safeZone.radius) safeZone.active = false;
+            if (!player.hasKey && Math.hypot(player.x - keyPos.x, player.y - keyPos.y) < 35) { player.hasKey = true; document.getElementById('objective').innerText = "目的：北側の出口へ向かえ"; document.getElementById('objective').style.color = "#16a34a"; }
+            if (player.hasKey && player.y < exitPos.y + exitPos.h + 20 && player.x > exitPos.x - exitPos.w/2 && player.x < exitPos.x + exitPos.w/2) { gameState = 'clear'; gameContainer.classList.add('hidden'); clearScreen.classList.remove('hidden'); }
+            if (!safeZone.active) chasers.forEach(c => {
+                let dx = player.x - c.x, dy = player.y - c.y, dist = Math.hypot(dx, dy);
+                if (dist > 0) { c.x += (dx / dist) * c.speed; c.y += (dy / dist) * c.speed; }
+                if (dist < 28) triggerJumpscare();
+            });
+        }
+
+        function triggerJumpscare() {
+            if (gameState === 'scare') return;
+            gameState = 'scare';
+            playScream();
+            if (!isImageLoaded) fallbackScare.classList.remove('hidden'); else jumpscareImg.style.display = 'block';
+            jumpscare.style.display = 'flex'; jumpscareContainer.classList.add('scare-active');
+            setTimeout(() => { jumpscare.style.display = 'none'; jumpscareContainer.classList.remove('scare-active'); gameContainer.classList.add('hidden'); deathScreen.classList.remove('hidden'); }, 1800);
+        }
+
+        function drawScienceTable(t) {
+            const grad = ctx.createLinearGradient(t.x, t.y, t.x + t.w, t.y + t.h);
+            grad.addColorStop(0, "#1a1a1a"); grad.addColorStop(0.5, "#0a0a0a"); grad.addColorStop(1, "#1a1a1a");
+            ctx.fillStyle = grad; ctx.fillRect(t.x, t.y, t.w, t.h);
+            ctx.strokeStyle = "#333"; ctx.lineWidth = 2; ctx.strokeRect(t.x, t.y, t.w, t.h);
+            const sinkW = t.w * 0.25, sinkH = t.h * 0.6, sinkX = t.x + t.w - sinkW - 10, sinkY = t.y + (t.h - sinkH) / 2;
+            ctx.fillStyle = "#050505"; ctx.fillRect(sinkX, sinkY, sinkW, sinkH);
+            ctx.strokeStyle = "#222"; ctx.strokeRect(sinkX, sinkY, sinkW, sinkH);
+        }
+
+        function drawKey(x, y) { 
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(-Math.PI / 6);
+            const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 15);
+            glow.addColorStop(0, "rgba(255, 215, 0, 0.4)");
+            glow.addColorStop(1, "rgba(255, 215, 0, 0)");
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(0, 0, 15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#FFD700";
+            ctx.strokeStyle = "#B8860B";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(0, -8, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.beginPath();
+            ctx.arc(0, -8, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.fillRect(-1.5, -2, 3, 18);
+            ctx.strokeRect(-1.5, -2, 3, 18);
+            ctx.fillRect(1.5, 8, 5, 2.5);
+            ctx.strokeRect(1.5, 8, 5, 2.5);
+            ctx.fillRect(1.5, 12, 4, 2.5);
+            ctx.strokeRect(1.5, 12, 4, 2.5);
+            ctx.restore();
+        }
+
+        function drawExit() {
+            const x = exitPos.x - exitPos.w / 2;
+            const y = exitPos.y;
+            
+            // 出口の背景
+            const grad = ctx.createLinearGradient(x, y, x, y + exitPos.h);
+            if (player.hasKey) {
+                grad.addColorStop(0, "#16a34a");
+                grad.addColorStop(1, "#064e3b");
+            } else {
+                grad.addColorStop(0, "#991b1b");
+                grad.addColorStop(1, "#450a0a");
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(x, y, exitPos.w, exitPos.h);
+            
+            // 枠線
+            ctx.strokeStyle = player.hasKey ? "#4ade80" : "#ef4444";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x, y, exitPos.w, exitPos.h);
+
+            // 「出口」の文字
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 24px 'Noto Serif JP'";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("出 口", exitPos.x, y + exitPos.h / 2);
+
+            // 非常口風のピクトグラム（簡易版）
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 20, y + 10);
+            ctx.lineTo(x + 20, y + 30);
+            ctx.lineTo(x + 40, y + 30);
+            ctx.stroke();
+        }
+
+        function draw() {
+            ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save(); ctx.translate(canvas.width/2 - player.x, canvas.height/2 - player.y);
+            ctx.fillStyle = "#0a0a0a"; ctx.fillRect(0, 0, worldSize.w, worldSize.h);
+            if (safeZone.active) { ctx.strokeStyle = "rgba(34, 197, 94, 0.4)"; ctx.lineWidth = 4; ctx.setLineDash([10, 5]); ctx.beginPath(); ctx.arc(safeZone.x, safeZone.y, safeZone.radius, 0, Math.PI * 2); ctx.stroke(); }
+            tables.forEach(t => drawScienceTable(t));
+            if (!player.hasKey) drawKey(keyPos.x, keyPos.y); 
+            drawExit();
+            chasers.forEach(c => { ctx.fillStyle = "#450a0a"; ctx.beginPath(); ctx.arc(c.x, c.y, 18, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = "#f00"; ctx.beginPath(); ctx.arc(c.x - 5, c.y - 3, 2, 0, Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(c.x + 5, c.y - 3, 2, 0, Math.PI*2); ctx.fill(); });
+            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(player.x, player.y, player.radius, 0, Math.PI*2); ctx.fill();
+            ctx.restore();
+            const centerX = canvas.width / 2, centerY = canvas.height / 2, flashlightRadius = 420, ambientRadius = 240;    
+            ctx.save(); ctx.fillStyle = "rgba(0, 0, 0, 0.98)"; ctx.beginPath(); ctx.rect(0, 0, canvas.width, canvas.height); ctx.arc(centerX, centerY, flashlightRadius, 0, Math.PI * 2, true); ctx.fill();
+            const gradAmbient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, ambientRadius); gradAmbient.addColorStop(0, "rgba(255, 255, 255, 0.18)"); gradAmbient.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = gradAmbient; ctx.beginPath(); ctx.arc(centerX, centerY, ambientRadius, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        }
+
+        function gameLoop() { if (gameState === 'playing' || gameState === 'scare') { update(); draw(); requestID = requestAnimationFrame(gameLoop); } }
+    </script>
+</body>
+</html>
